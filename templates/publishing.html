@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Публикации{% endblock %}
+{% block content %}
+  <div class="grid cols-2">
+    <section class="card">
+      <header class="card__header">
+        <h2 class="card__title">Публикации</h2>
+      </header>
+      <div class="card__body">
+        {% with extra_class='mb-sm' %}{% include "_flash.html" %}{% endwith %}
+
+        <div class="detail-stats mb-sm">
+          <span class="pill">Готово: {{ ready_accounts_count }}</span>
+          <span class="pill">Неполные: {{ blocked_accounts_count }}</span>
+          <span class="pill">Пакетов: {{ batches|length }}</span>
+        </div>
+
+        <div class="row">
+          <a class="btn primary" href="{{ urlp('/publishing/start') }}">Начать публикацию</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <header class="card__header">
+        <h2 class="card__title">Последние пакеты</h2>
+      </header>
+      <div class="card__body">
+        <div class="list">
+          {% for batch in batches %}
+            <div class="listitem">
+              <div class="row row-between row-start">
+                <div>
+                  <div class="listitem__title">Пакет #{{ batch.id }}</div>
+                  <div class="listitem__meta">
+                    <span class="status-pill {{ batch.state_class }}">{{ batch.state_label }}</span>
+                    <span class="pill">Аккаунтов: {{ batch.accounts_total }}</span>
+                    <span class="hint">{{ batch.created_at|dt }}</span>
+                  </div>
+                </div>
+                <a class="btn primary sm" href="{{ urlp('/publishing/batches') }}/{{ batch.id }}">Открыть</a>
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+
+        {% if batches|length == 0 %}
+          <div class="hint">История публикаций пока пустая.</div>
+        {% endif %}
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card__body">
+        <details class="service-details">
+          <summary class="service-details__summary">Служебное</summary>
+          <div class="service-details__body">
+            <div class="detail-stats">
+              <span class="status-pill {% if n8n_webhook_configured %}on{% else %}off{% endif %}">
+                {% if n8n_webhook_configured %}Автозапуск готов{% else %}Автозапуск не настроен{% endif %}
+              </span>
+              <span class="pill">Сценарий: {{ publish_workflow_key }}</span>
+              <span class="pill mono">Staging: {{ staging_root }}</span>
+            </div>
+          </div>
+        </details>
+      </div>
+    </section>
+  </div>
+{% endblock %}
