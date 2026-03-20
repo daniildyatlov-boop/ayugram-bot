@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Пользователи{% endblock %}
+{% block page_subtitle %}
+  <p class="page-subtitle">Простой список пользователей с фильтром по username, ID и этапу воронки.</p>
+{% endblock %}
+{% block content %}
+  {% set selected_step = step if step is defined else "" %}
+  {% set options = step_options if step_options is defined else [] %}
+  {% set ns = namespace(selected_step_label="") %}
+  {% for s in options %}
+    {% if selected_step == s.key %}
+      {% set ns.selected_step_label = s.label %}
+    {% endif %}
+  {% endfor %}
+
+  <section class="card">
+    <div class="card__body">
+      <div class="section-heading">
+        <div>
+          <h2 class="section-heading__title">Пользователи</h2>
+          <p class="section-heading__text">Без лишних вторичных блоков: сначала фильтр, затем результат.</p>
+        </div>
+        <div class="detail-stats">
+          <span class="pill">Найдено: {{ users|length }}</span>
+          {% if ns.selected_step_label %}
+            <span class="pill">Шаг: {{ ns.selected_step_label }}</span>
+          {% endif %}
+          {% if q %}
+            <span class="pill mono">Поиск: {{ q }}</span>
+          {% endif %}
+        </div>
+      </div>
+
+      <form method="get" action="{{ urlp('/users') }}" class="toolbar toolbar--filters filters-row">
+        <input class="input input-sm" name="q" value="{{ q or '' }}" placeholder="Поиск по username или ID">
+        <select class="input input-sm" name="step">
+          <option value="">Дошли до шага: любой</option>
+          {% for s in options %}
+            <option value="{{ s.key }}" {% if selected_step == s.key %}selected{% endif %}>{{ s.label }}</option>
+          {% endfor %}
+        </select>
+        <button class="btn primary sm" type="submit">Применить</button>
+        {% if q or selected_step %}
+          <a class="btn ghost sm" href="{{ urlp('/users') }}">Сброс</a>
+        {% endif %}
+      </form>
+
+      {% if users|length > 0 %}
+        <div class="list">
+          {% for u in users %}
+            <div class="listitem">
+              <div class="row row-between row-start">
+                <div>
+                  <div class="listitem__title mono">{% if u.username %}@{{ u.username }}{% else %}без username{% endif %}</div>
+                  <div class="listitem__meta">
+                    <span class="brand__tag">{{ u.funnel_step_label or "Не начал" }}</span>
+                  </div>
+                </div>
+                <span class="hint">Последняя активность: {{ u.last_seen|dt }}</span>
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="empty-state">Ничего не найдено.</div>
+      {% endif %}
+    </div>
+  </section>
+{% endblock %}

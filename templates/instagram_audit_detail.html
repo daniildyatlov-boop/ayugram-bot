@@ -1,0 +1,449 @@
+{% extends "base.html" %}
+{% block title %}Проверка входов Instagram{% endblock %}
+{% block content %}
+  <div class="grid publish-dashboard">
+    <section class="card">
+      <header class="card__header">
+        <h2 class="card__title">Проверка входов Instagram</h2>
+      </header>
+      <div class="card__body">
+        <div class="row row-between row-start">
+          <a class="btn ghost sm" href="{{ urlp('/accounts') }}">Назад к аккаунтам</a>
+          <form method="post" action="{{ urlp('/accounts/instagram/audits') }}" class="inline-form">
+            <input type="hidden" name="filter_type" value="instagram">
+            <button class="btn primary sm" type="submit">Новая проверка</button>
+          </form>
+        </div>
+        {% with extra_class='mt-sm' %}{% include "_flash.html" %}{% endwith %}
+      </div>
+    </section>
+
+    {% if not batch or not dashboard_snapshot %}
+      <section class="card">
+        <div class="card__body">
+          <div class="hint">Проверка не найдена.</div>
+        </div>
+      </section>
+    {% else %}
+      <section class="card publish-hero-card">
+        <div class="card__body">
+          <div class="publish-hero">
+            <div class="publish-hero__main">
+              <div class="publish-hero__eyebrow">Статус проверки</div>
+              <div class="publish-hero__title-row">
+                <h2 class="publish-hero__title">Проверка #<span id="audit-batch-id">{{ batch.id }}</span></h2>
+                <div class="publish-hero__status-row">
+                  <span id="audit-live-badge" class="publish-live-badge{% if dashboard_snapshot.batch.is_terminal %} publish-live-badge--terminal{% endif %}">
+                    <span class="publish-live-badge__dot"></span>
+                    <span id="audit-live-label">{% if dashboard_snapshot.batch.is_terminal %}Завершена{% else %}Обновляется{% endif %}</span>
+                  </span>
+                  <span id="audit-state-pill" class="status-pill {{ batch.state_class }}">{{ batch.state_label }}</span>
+                </div>
+              </div>
+              <div class="publish-hero__phase">
+                <div class="publish-stage-chip-row">
+                  <span id="audit-stage-chip" class="publish-stage-chip{% if not dashboard_snapshot.batch.is_terminal %} publish-stage-chip--active{% endif %}">
+                    {{ dashboard_snapshot.batch.phase_label }}
+                  </span>
+                </div>
+                <div class="publish-hero__phase-label" id="audit-phase-label">{{ dashboard_snapshot.batch.phase_label }}</div>
+                <div class="publish-hero__phase-subtitle hint" id="audit-phase-subtitle">{{ dashboard_snapshot.batch.phase_subtitle }}</div>
+              </div>
+              <div class="publish-progress publish-progress--live{% if dashboard_snapshot.batch.is_terminal %} publish-progress--terminal{% endif %}">
+                <div class="publish-progress__meta">
+                  <span>Общий прогресс</span>
+                  <strong id="audit-progress-text">{{ dashboard_snapshot.batch.progress_pct }}%</strong>
+                </div>
+                <div class="publish-progress__track" aria-hidden="true">
+                  <div class="publish-progress__fill" id="audit-progress-fill" style="width: {{ dashboard_snapshot.batch.progress_pct }}%;"></div>
+                </div>
+              </div>
+            </div>
+            <div class="publish-hero__stats" id="audit-counts">
+              <span class="pill">Выбрано: {{ dashboard_snapshot.batch.counts.selected }}</span>
+              <span class="pill">Проверено: {{ dashboard_snapshot.batch.counts.done }}</span>
+              <span class="pill">Успешно: {{ dashboard_snapshot.batch.counts.success }}</span>
+              <span class="pill">Проблемы: {{ dashboard_snapshot.batch.counts.issues }}</span>
+              <span class="pill">2FA: {{ dashboard_snapshot.batch.counts.manual_2fa_required }}</span>
+              <span class="pill">Код почты: {{ dashboard_snapshot.batch.counts.email_code_required }}</span>
+            </div>
+            <div class="publish-hero__meta-row">
+              <span class="pill" id="audit-created-pill">Создан: {{ dashboard_snapshot.batch.created_at_label }}</span>
+              <span class="pill" id="audit-updated-pill">Данные: {{ dashboard_snapshot.batch.updated_at_relative_label }}</span>
+              <span class="pill pill--live" id="audit-sync-pill">Синхр. только что</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <header class="card__header">
+          <h2 class="card__title">Этапы</h2>
+        </header>
+        <div class="card__body">
+          <ol class="publish-step-line" id="audit-steps">
+            {% for step in dashboard_snapshot.batch.steps %}
+              <li class="publish-step publish-step--{{ step.status }}">
+                <span class="publish-step__dot"></span>
+                <span class="publish-step__label">{{ step.label }}</span>
+              </li>
+            {% endfor %}
+          </ol>
+        </div>
+      </section>
+
+      <section class="card">
+        <header class="card__header">
+          <h2 class="card__title">Аккаунты</h2>
+        </header>
+        <div class="card__body">
+          <div id="audit-items" class="publish-accounts-grid"></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <header class="card__header">
+          <h2 class="card__title">Последние события</h2>
+        </header>
+        <div class="card__body">
+          <div id="audit-recent-activity" class="publish-activity-list"></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <header class="card__header">
+          <h2 class="card__title">Служебное</h2>
+        </header>
+        <div class="card__body service-stack">
+          <details class="service-details">
+            <summary class="service-details__summary">Параметры проверки</summary>
+            <div class="service-details__body">
+              <div id="audit-service-meta" class="detail-stats"></div>
+            </div>
+          </details>
+          <details class="service-details">
+            <summary class="service-details__summary">Показать журнал событий</summary>
+            <div class="service-details__body">
+              <div id="audit-raw-events" class="list"></div>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <script id="instagram-audit-seed" type="application/json">{{ dashboard_snapshot | tojson }}</script>
+      <script>
+        (function () {
+          const seedEl = document.getElementById('instagram-audit-seed');
+          if (!seedEl) return;
+
+          let snapshot = {};
+          try {
+            snapshot = JSON.parse(seedEl.textContent || '{}');
+          } catch (error) {
+            snapshot = {};
+          }
+
+          let lastSyncAt = Date.now();
+          let syncTimer = null;
+          const animatedProgress = new Map();
+          const progressFrames = new Map();
+
+          const escapeHtml = function (value) {
+            return String(value || '')
+              .replace(/&/g, '&amp;')
+              .replace(/</g, '&lt;')
+              .replace(/>/g, '&gt;')
+              .replace(/"/g, '&quot;')
+              .replace(/'/g, '&#39;');
+          };
+
+          const pill = function (text, extraClass) {
+            return '<span class="pill' + (extraClass ? ' ' + extraClass : '') + '">' + escapeHtml(text) + '</span>';
+          };
+
+          const statusPill = function (label, cls) {
+            return '<span class="status-pill ' + escapeHtml(cls || 'unknown') + '">' + escapeHtml(label || '—') + '</span>';
+          };
+
+          const renderCounts = function (counts) {
+            const safe = counts || {};
+            return [
+              pill('Выбрано: ' + Number(safe.selected || 0)),
+              pill('Проверено: ' + Number(safe.done || 0)),
+              pill('Успешно: ' + Number(safe.success || 0)),
+              pill('Проблемы: ' + Number(safe.issues || 0)),
+              pill('2FA: ' + Number(safe.manual_2fa_required || 0)),
+              pill('Код почты: ' + Number(safe.email_code_required || 0)),
+              pill('Челлендж: ' + Number(safe.challenge_required || 0)),
+              pill('Неверный пароль: ' + Number(safe.invalid_password || 0))
+            ].join('');
+          };
+
+          const renderSteps = function (steps) {
+            if (!Array.isArray(steps) || !steps.length) {
+              return '<li class="publish-step publish-step--pending"><span class="publish-step__dot"></span><span class="publish-step__label">Ожидание</span></li>';
+            }
+            return steps.map(function (step) {
+              return '<li class="publish-step publish-step--' + escapeHtml(step.status || 'pending') + '"><span class="publish-step__dot"></span><span class="publish-step__label">' + escapeHtml(step.label || 'Шаг') + '</span></li>';
+            }).join('');
+          };
+
+          const renderServiceMeta = function (batch) {
+            const safe = batch || {};
+            return [
+              pill('Создан: ' + String(safe.created_at_label || '—')),
+              pill('Обновлён: ' + String(safe.updated_at_label || '—')),
+              safe.detail ? '<div class="section-note">' + escapeHtml(safe.detail) + '</div>' : ''
+            ].filter(Boolean).join('');
+          };
+
+          const renderItems = function (items) {
+            if (!Array.isArray(items) || !items.length) {
+              return '<div class="hint">В этой проверке пока нет аккаунтов.</div>';
+            }
+            return items.map(function (item) {
+              const handle = escapeHtml(item.username || item.account_login || ('аккаунт-' + Number(item.account_id || 0)));
+              const progressPct = Number(item.progress_pct || 0);
+              const primaryMeta = [
+                statusPill(item.item_state_label, item.item_state_class),
+                item.resolution_state ? statusPill(item.resolution_label, item.resolution_class) : ''
+              ].filter(Boolean).join('');
+              const details = [
+                item.detail ? '<div class="hint">' + escapeHtml(item.detail) + '</div>' : ''
+              ].filter(Boolean).join('');
+              const serviceMeta = [
+                pill('ID: ' + Number(item.account_id || 0)),
+                item.assigned_serial ? '<span class="pill mono">' + escapeHtml(item.assigned_serial) + '</span>' : '',
+                item.owner_label ? '<span class="brand__tag">' + escapeHtml(item.owner_label) + '</span>' : '',
+                statusPill(item.login_state_label, item.login_state_class),
+                statusPill(item.mail_probe_state_label, item.mail_probe_state_class),
+                item.diagnostic_path ? '<span class="pill mono">' + escapeHtml(item.diagnostic_path) + '</span>' : ''
+              ].filter(Boolean).join('');
+
+              return [
+                '<article class="publish-account-card ',
+                item.is_active ? 'publish-account-card--active' : '',
+                '">',
+                '<div class="publish-account-card__head">',
+                '<div class="publish-account-card__summary">',
+                '<div class="listitem__title">@', handle, '</div>',
+                primaryMeta ? '<div class="listitem__meta">' + primaryMeta + '</div>' : '',
+                '</div>',
+                '<div class="publish-account-card__actions"><a class="btn action sm" href="', escapeHtml(item.open_url || '#'), '">Открыть</a></div>',
+                '</div>',
+                '<div class="publish-account-card__phase" data-progress-key="audit-account-', Number(item.account_id || 0), '" data-progress-target="', progressPct, '">',
+                item.is_active ? '<div class="publish-account-card__live">В работе</div>' : '',
+                '<div class="publish-account-card__phase-title">', escapeHtml(item.resolution_label || item.item_state_label || 'Ожидание'), '</div>',
+                '<div class="publish-account-card__progress-meta"><span>', escapeHtml(item.updated_at_relative_label || item.updated_at_label || '—'), '</span><strong data-progress-text>', progressPct, '%</strong></div>',
+                '<div class="publish-progress publish-progress--mini', item.is_active ? ' publish-progress--live' : '', '">',
+                '<div class="publish-progress__track" aria-hidden="true"><div class="publish-progress__fill" data-progress-fill style="width: ', progressPct, '%;"></div></div>',
+                '</div>',
+                details,
+                serviceMeta ? '<details class="service-details publish-account-card__service"><summary class="service-details__summary">Служебное</summary><div class="service-details__body"><div class="detail-stats">' + serviceMeta + '</div></div></details>' : '',
+                '</div>',
+                '</article>'
+              ].join('');
+            }).join('');
+          };
+
+          const renderActivity = function (events) {
+            if (!Array.isArray(events) || !events.length) {
+              return '<div class="hint">Событий пока нет.</div>';
+            }
+            return events.map(function (event) {
+              return [
+                '<div class="publish-activity-item">',
+                '<div class="publish-activity-item__head">',
+                statusPill(event.title || 'Событие', event.tone_class || 'unknown'),
+                '<span class="hint">', escapeHtml(event.created_at_label || '—'), '</span>',
+                '</div>',
+                '<div class="publish-activity-item__meta">',
+                event.account_username ? '<span class="brand__tag">@' + escapeHtml(event.account_username) + '</span>' : '',
+                '</div>',
+                event.detail ? '<div class="hint">' + escapeHtml(event.detail) + '</div>' : '',
+                '</div>'
+              ].join('');
+            }).join('');
+          };
+
+          const renderRawEvents = function (events) {
+            if (!Array.isArray(events) || !events.length) {
+              return '<div class="hint">Лог ещё пустой.</div>';
+            }
+            return events.map(function (event) {
+              return [
+                '<div class="listitem">',
+                '<div class="listitem__title">', escapeHtml(event.state || 'event'), '</div>',
+                '<div class="listitem__meta">',
+                '<span class="hint">', escapeHtml(event.created_at_label || '—'), '</span>',
+                event.account_username ? '<span class="brand__tag">@' + escapeHtml(event.account_username) + '</span>' : '',
+                '</div>',
+                event.detail ? '<div class="hint">' + escapeHtml(event.detail) + '</div>' : '',
+                event.payload_preview ? '<div class="hint mono">' + escapeHtml(event.payload_preview) + '</div>' : '',
+                '</div>'
+              ].join('');
+            }).join('');
+          };
+
+          const animateProgress = function (key, target, textEl, fillEl) {
+            const safeTarget = Math.max(0, Math.min(100, Number(target || 0)));
+            const previous = animatedProgress.has(key) ? Number(animatedProgress.get(key)) : safeTarget;
+            const from = previous <= safeTarget ? previous : safeTarget;
+            if (progressFrames.has(key)) {
+              window.cancelAnimationFrame(progressFrames.get(key));
+            }
+            const startedAt = performance.now();
+            const duration = Math.max(220, Math.min(1200, Math.abs(safeTarget - from) * 75));
+
+            const step = function (ts) {
+              const progress = duration <= 0 ? 1 : Math.min(1, (ts - startedAt) / duration);
+              const eased = 1 - Math.pow(1 - progress, 3);
+              const value = Math.round(from + ((safeTarget - from) * eased));
+              animatedProgress.set(key, value);
+              if (textEl) textEl.textContent = value + '%';
+              if (fillEl) fillEl.style.width = value + '%';
+              if (progress < 1) {
+                progressFrames.set(key, window.requestAnimationFrame(step));
+              } else {
+                animatedProgress.set(key, safeTarget);
+                if (textEl) textEl.textContent = safeTarget + '%';
+                if (fillEl) fillEl.style.width = safeTarget + '%';
+                progressFrames.delete(key);
+              }
+            };
+
+            if (!textEl && !fillEl) {
+              animatedProgress.set(key, safeTarget);
+              return;
+            }
+            progressFrames.set(key, window.requestAnimationFrame(step));
+          };
+
+          const hydrateScopedProgress = function (root) {
+            if (!root) return;
+            root.querySelectorAll('[data-progress-key]').forEach(function (node) {
+              animateProgress(
+                node.getAttribute('data-progress-key') || '',
+                node.getAttribute('data-progress-target'),
+                node.querySelector('[data-progress-text]'),
+                node.querySelector('[data-progress-fill]')
+              );
+            });
+          };
+
+          const updateSyncPill = function () {
+            const syncEl = document.getElementById('audit-sync-pill');
+            if (!syncEl) return;
+            const batch = snapshot.batch || {};
+            if (batch.is_terminal) {
+              syncEl.className = 'pill';
+              syncEl.textContent = 'Финальный статус';
+              return;
+            }
+            const pollSeconds = Math.max(2, Number(snapshot.poll_interval_seconds || 2));
+            const delta = Math.max(0, Math.floor((Date.now() - lastSyncAt) / 1000));
+            syncEl.className = 'pill pill--live' + (delta > pollSeconds * 3 ? ' pill--stale' : '');
+            syncEl.textContent = delta <= 1 ? 'Синхр. только что' : ('Синхр. ' + delta + ' сек назад');
+          };
+
+          const renderSnapshot = function (data) {
+            snapshot = data || {};
+            const batch = snapshot.batch || {};
+            const progressPct = Number(batch.progress_pct || 0);
+
+            const statePillEl = document.getElementById('audit-state-pill');
+            const liveBadgeEl = document.getElementById('audit-live-badge');
+            const liveLabelEl = document.getElementById('audit-live-label');
+            const stageChipEl = document.getElementById('audit-stage-chip');
+            const phaseLabelEl = document.getElementById('audit-phase-label');
+            const phaseSubtitleEl = document.getElementById('audit-phase-subtitle');
+            const progressText = document.getElementById('audit-progress-text');
+            const progressFill = document.getElementById('audit-progress-fill');
+            const countsEl = document.getElementById('audit-counts');
+            const createdPillEl = document.getElementById('audit-created-pill');
+            const updatedPillEl = document.getElementById('audit-updated-pill');
+            const stepsEl = document.getElementById('audit-steps');
+            const itemsEl = document.getElementById('audit-items');
+            const activityEl = document.getElementById('audit-recent-activity');
+            const serviceMetaEl = document.getElementById('audit-service-meta');
+            const rawEl = document.getElementById('audit-raw-events');
+
+            if (statePillEl) {
+              statePillEl.className = 'status-pill ' + String(batch.state_class || 'unknown');
+              statePillEl.textContent = String(batch.state_label || '—');
+            }
+            if (liveBadgeEl) {
+              liveBadgeEl.className = 'publish-live-badge' + (batch.is_terminal ? ' publish-live-badge--terminal' : '');
+            }
+            if (liveLabelEl) {
+              liveLabelEl.textContent = batch.is_terminal ? 'Завершена' : 'Обновляется';
+            }
+            if (stageChipEl) {
+              stageChipEl.className = 'publish-stage-chip' + (batch.is_terminal ? '' : ' publish-stage-chip--active');
+              stageChipEl.textContent = String(batch.phase_label || '—');
+            }
+            if (phaseLabelEl) phaseLabelEl.textContent = String(batch.phase_label || '—');
+            if (phaseSubtitleEl) phaseSubtitleEl.textContent = String(batch.phase_subtitle || '');
+            animateProgress('audit-overall', progressPct, progressText, progressFill);
+            if (countsEl) countsEl.innerHTML = renderCounts(batch.counts || {});
+            if (createdPillEl) createdPillEl.textContent = 'Создан: ' + String(batch.created_at_label || '—');
+            if (updatedPillEl) updatedPillEl.textContent = 'Данные: ' + String(batch.updated_at_relative_label || batch.updated_at_label || '—');
+            if (stepsEl) stepsEl.innerHTML = renderSteps(batch.steps || []);
+            if (itemsEl) {
+              itemsEl.innerHTML = renderItems(snapshot.items || []);
+              hydrateScopedProgress(itemsEl);
+            }
+            if (activityEl) activityEl.innerHTML = renderActivity(snapshot.recent_activity || []);
+            if (serviceMetaEl) serviceMetaEl.innerHTML = renderServiceMeta(batch);
+            if (rawEl) rawEl.innerHTML = renderRawEvents(snapshot.events || []);
+            updateSyncPill();
+          };
+
+          const scheduleNextPoll = function (delaySeconds) {
+            window.setTimeout(pollOnce, Math.max(2, Number(delaySeconds || snapshot.poll_interval_seconds || 2)) * 1000);
+          };
+
+          const pollOnce = async function () {
+            const url = snapshot.progress_url;
+            if (!url || !snapshot.batch || snapshot.batch.is_terminal) {
+              return;
+            }
+            try {
+              const response = await fetch(url, {
+                headers: { 'Accept': 'application/json' },
+                credentials: 'same-origin',
+                cache: 'no-store'
+              });
+              const contentType = response.headers.get('content-type') || '';
+              if (!response.ok || contentType.indexOf('application/json') === -1) {
+                throw new Error('audit polling failed');
+              }
+              const data = await response.json();
+              lastSyncAt = Date.now();
+              renderSnapshot(data);
+              if (data.batch && !data.batch.is_terminal) {
+                scheduleNextPoll(data.poll_interval_seconds || 2);
+              }
+            } catch (error) {
+              updateSyncPill();
+              scheduleNextPoll((snapshot && snapshot.poll_interval_seconds) || 2);
+            }
+          };
+
+          renderSnapshot(snapshot);
+          lastSyncAt = Date.now();
+          updateSyncPill();
+          syncTimer = window.setInterval(updateSyncPill, 1000);
+          if (snapshot.batch && !snapshot.batch.is_terminal) {
+            scheduleNextPoll(snapshot.poll_interval_seconds || 2);
+          }
+          window.addEventListener('beforeunload', function () {
+            if (syncTimer) {
+              window.clearInterval(syncTimer);
+            }
+          });
+        })();
+      </script>
+    {% endif %}
+  </div>
+{% endblock %}

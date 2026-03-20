@@ -1,0 +1,211 @@
+{% extends "base.html" %}
+{% block title %}Новая публикация{% endblock %}
+{% block content %}
+  <div class="grid cols-2">
+    <section class="card">
+      <header class="card__header">
+        <h2 class="card__title">Готовые аккаунты</h2>
+      </header>
+      <div class="card__body">
+        {% with extra_class='mb-sm' %}{% include "_flash.html" %}{% endwith %}
+
+        <div class="detail-stats mb-sm">
+          <span class="pill">Готово к запуску: {{ ready_accounts_count }}</span>
+          <span class="pill">Выбрано: <span id="selected-count">{{ selected_accounts_count }}</span></span>
+          <span class="pill">Неполные: {{ blocked_accounts_count }}</span>
+        </div>
+
+        <form method="post" action="{{ urlp('/publishing/batches') }}" class="grid form-gap-md" id="publish-select-form">
+          <div class="publish-select-toolbar">
+            <div class="publish-select-actions">
+              <button class="btn ghost sm" type="button" id="select-all-accounts">Выбрать все</button>
+              <button class="btn ghost sm" type="button" id="clear-all-accounts">Снять все</button>
+            </div>
+          </div>
+
+          <div class="publish-select-list">
+            {% for account in accounts %}
+              <div class="listitem publish-select-card{% if account.selected %} is-selected{% endif %}" data-account-card>
+                <input
+                  class="publish-select-check"
+                  type="checkbox"
+                  id="publish-account-{{ account.id }}"
+                  name="account_ids"
+                  value="{{ account.id }}"
+                  {% if account.selected %}checked{% endif %}
+                >
+                <div class="publish-select-main">
+                  <label class="listitem__title" for="publish-account-{{ account.id }}" style="cursor:pointer;">
+                    @{{ account.username }}
+                  </label>
+                  <div class="listitem__meta">
+                    <span class="status-pill {{ account.trust_state_class }}">{{ account.trust_state_label }}</span>
+                    <span class="status-pill {{ account.risk_state_class }}">{{ account.risk_state_label }}</span>
+                    <span class="status-pill {{ account.shadow_status_class }}">{{ account.shadow_status_label }}</span>
+                  </div>
+                  {% if account.publish_warnings %}
+                    <div class="hint mt-sm">{{ account.publish_warnings|join(' · ') }}</div>
+                  {% endif %}
+                </div>
+                <a class="btn action sm" href="{{ urlp('/accounts') }}/{{ account.id }}">Открыть</a>
+              </div>
+            {% endfor %}
+          </div>
+          <div id="publish-account-order" hidden></div>
+
+          {% if accounts|length == 0 %}
+            <div class="hint">Нет рабочих аккаунтов.</div>
+          {% endif %}
+          <div class="row row-between">
+            <a class="btn ghost" href="{{ urlp('/publishing') }}">Назад</a>
+            <button
+              class="btn primary"
+              type="submit"
+              id="publish-start-btn"
+              data-webhook-ready="{% if n8n_webhook_configured %}1{% else %}0{% endif %}"
+              data-ready-count="{{ ready_accounts_count }}"
+              {% if (not n8n_webhook_configured) or ready_accounts_count == 0 or selected_accounts_count == 0 %}disabled{% endif %}
+              title="{% if not n8n_webhook_configured %}Нужен настроенный webhook n8n{% elif ready_accounts_count == 0 %}Нет готовых аккаунтов{% elif selected_accounts_count == 0 %}Выбери хотя бы один аккаунт{% endif %}"
+            >Запустить</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <section class="card">
+      <header class="card__header">
+        <h2 class="card__title">Пока не готовы</h2>
+      </header>
+      <div class="card__body">
+        <div class="list">
+          {% for account in blocked_accounts %}
+            <div class="listitem">
+              <div class="row row-between row-start">
+                <div>
+                  <div class="listitem__title">@{{ account.username }}</div>
+                  {% if account.compact_block_reason %}
+                    <div class="hint mt-sm">Причина: {{ account.compact_block_reason }}</div>
+                  {% endif %}
+                  {% if account.publish_blockers %}
+                    <div class="hint mt-sm">{{ account.publish_blockers|join(' · ') }}</div>
+                  {% endif %}
+                </div>
+                <a class="btn action sm" href="{{ urlp('/accounts') }}/{{ account.id }}">Открыть</a>
+              </div>
+            </div>
+          {% endfor %}
+        </div>
+        {% if blocked_accounts|length == 0 %}
+          <div class="hint">Все аккаунты с обязательными полями уже доступны для запуска.</div>
+        {% endif %}
+      </div>
+    </section>
+  </div>
+  <script>
+    (function () {
+      const form = document.getElementById('publish-select-form');
+      if (!form) return;
+
+      const checkboxes = Array.from(form.querySelectorAll('.publish-select-check'));
+      const countEl = document.getElementById('selected-count');
+      const selectAllBtn = document.getElementById('select-all-accounts');
+      const clearAllBtn = document.getElementById('clear-all-accounts');
+      const submitBtn = document.getElementById('publish-start-btn');
+      const orderContainer = document.getElementById('publish-account-order');
+      const webhookReady = submitBtn ? submitBtn.dataset.webhookReady === '1' : false;
+      const readyCount = submitBtn ? Number(submitBtn.dataset.readyCount || '0') : 0;
+      let orderedSelection = [];
+
+      function removeFromOrdered(accountId) {
+        orderedSelection = orderedSelection.filter((value) => value !== accountId);
+      }
+
+      function appendToOrdered(accountId) {
+        removeFromOrdered(accountId);
+        orderedSelection.push(accountId);
+      }
+
+      function syncHiddenInputs() {
+        if (!orderContainer) return;
+        orderContainer.innerHTML = '';
+        orderedSelection.forEach((accountId) => {
+          const input = document.createElement('input');
+          input.type = 'hidden';
+          input.name = 'account_ids';
+          input.value = accountId;
+          orderContainer.appendChild(input);
+        });
+      }
+
+      function syncSelectionState() {
+        let selected = 0;
+        checkboxes.forEach((checkbox) => {
+          const card = checkbox.closest('[data-account-card]');
+          if (checkbox.checked) selected += 1;
+          if (card) {
+            card.classList.toggle('is-selected', checkbox.checked);
+          }
+        });
+        if (countEl) countEl.textContent = String(selected);
+        if (submitBtn) {
+          submitBtn.disabled = !webhookReady || readyCount === 0 || selected === 0;
+          if (!webhookReady) {
+            submitBtn.title = 'Нужен настроенный webhook n8n';
+          } else if (readyCount === 0) {
+            submitBtn.title = 'Нет готовых аккаунтов';
+          } else if (selected === 0) {
+            submitBtn.title = 'Выбери хотя бы один аккаунт';
+          } else {
+            submitBtn.title = '';
+          }
+        }
+        syncHiddenInputs();
+      }
+
+      if (selectAllBtn) {
+        selectAllBtn.addEventListener('click', function () {
+          checkboxes.forEach((checkbox) => {
+            if (!checkbox.checked) {
+              appendToOrdered(String(checkbox.value));
+            }
+            checkbox.checked = true;
+          });
+          syncSelectionState();
+        });
+      }
+
+      if (clearAllBtn) {
+        clearAllBtn.addEventListener('click', function () {
+          checkboxes.forEach((checkbox) => {
+            checkbox.checked = false;
+          });
+          orderedSelection = [];
+          syncSelectionState();
+        });
+      }
+
+      checkboxes.forEach((checkbox) => {
+        if (checkbox.checked) {
+          appendToOrdered(String(checkbox.value));
+        }
+        checkbox.addEventListener('change', function () {
+          if (checkbox.checked) {
+            appendToOrdered(String(checkbox.value));
+          } else {
+            removeFromOrdered(String(checkbox.value));
+          }
+          syncSelectionState();
+        });
+      });
+
+      form.addEventListener('submit', function () {
+        syncHiddenInputs();
+        checkboxes.forEach((checkbox) => {
+          checkbox.removeAttribute('name');
+        });
+      });
+
+      syncSelectionState();
+    })();
+  </script>
+{% endblock %}
